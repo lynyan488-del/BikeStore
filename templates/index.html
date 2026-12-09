@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>BikeStore — Sistem Pengurusan Inventori &amp; Jualan</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+<style>
+:root{--bg-utama:#f1f5f9;--permukaan:#ffffff;--teks-utama:#0f172a;--garis-halus:#e2e8f0;--bahaya:#dc2626;}
+body.bg-light{background-color:var(--bg-utama)!important;color:var(--teks-utama)!important;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;margin:0;}
+.container{max-width:1240px;}
+.card{border:1px solid var(--garis-halus)!important;border-radius:14px!important;box-shadow:0 6px 18px rgba(15,23,42,0.05)!important;}
+.card-title{font-size:0.78rem!important;font-weight:700!important;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px!important;}
+.card-body h4{font-size:1.5rem!important;font-weight:800!important;margin:4px 0 6px 0!important;}
+.btn{border-radius:9px!important;font-weight:600!important;}
+.form-control,.form-select{border-radius:9px!important;border:1px solid #cbd5e1!important;}
+.ringkasan-bar{background:var(--permukaan);border:1px solid var(--garis-halus);border-radius:14px;padding:14px 18px;box-shadow:0 4px 14px rgba(15,23,42,0.04);}
+#btnBukaReset{background-color:#ffffff!important;color:var(--bahaya)!important;border:1.5px solid #fca5a5!important;border-radius:9px!important;padding:7px 14px!important;font-size:0.85rem!important;font-weight:700!important;}
+#btnBukaReset:hover{background-color:var(--bahaya)!important;color:#ffffff!important;border-color:var(--bahaya)!important;}
+</style>
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-dark bg-dark px-4 d-flex align-items-center justify-content-between sticky-top">
+<a href="/" class="navbar-brand mb-0 h1 text-decoration-none" onclick="sessionStorage.setItem('bikestore_bahagian_aktif','inventori')">🚲 BikeStore</a>
+<div class="d-flex align-items-center gap-2">
+<span class="text-white d-none d-md-inline">👤 {{ session['user'] }}</span>
+<span class="badge bg-info text-dark">{{ session['role'] }}</span>
+<a href="/logout" class="btn btn-outline-light btn-sm">Log Keluar</a>
+<div class="position-relative">
+<button type="button" class="btn btn-outline-light btn-sm fw-bold" onclick="toggleMenuTitik(event)" title="Menu Bahagian">&#8942;</button>
+<div id="panelTitikTiga" class="card position-absolute end-0 mt-2 shadow" style="display:none;min-width:245px;z-index:9999;">
+<div class="list-group list-group-flush">
+<button type="button" class="list-group-item list-group-item-action fw-semibold" onclick="bukaBahagian('inventori')">📦 Inventori &amp; POS</button>
+<button type="button" class="list-group-item list-group-item-action fw-semibold" onclick="bukaBahagian('servis')">🔧 Bengkel &amp; Servis ({{ senarai_servis|length }})</button>
+<button type="button" class="list-group-item list-group-item-action fw-semibold" onclick="bukaBahagian('pembekal')">🚚 Rekod Pembekal ({{ senarai_pembekal|length }})</button>
+<button type="button" class="list-group-item list-group-item-action fw-semibold" onclick="bukaBahagian('analitik')">📊 Carta &amp; Jualan</button>
+{% if session['role'] == 'Admin' %}
+<button type="button" class="list-group-item list-group-item-action fw-semibold" onclick="bukaBahagian('pengguna')">👥 Senarai Pengguna ({{ senarai_pengguna|length }})</button>
+<button type="button" class="list-group-item list-group-item-action text-danger fw-bold" onclick="bukaModalResetDariMenu()">↻ Reset Jualan &amp; Untung</button>
+{% endif %}
+</div>
+</div>
+</div>
+</div>
+</nav>
+
+{% with mesej_flash = get_flashed_messages(with_categories=true) %}
+{% if mesej_flash %}
+<div class="toast-container position-fixed top-0 end-0 p-3 mt-5" style="z-index:1080;">
+{% for kategori_f, teks_f in mesej_flash %}
+<div class="toast show align-items-center text-bg-{{ kategori_f if kategori_f in ['success','danger','warning','info'] else 'dark' }} border-0 shadow" role="alert">
+<div class="d-flex">
+<div class="toast-body fw-semibold">{{ teks_f }}</div>
+<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+</div>
+</div>
+{% endfor %}
+</div>
+{% endif %}
+{% endwith %}
+
+<div class="container mt-4 mb-5">
+<div class="row mb-3 g-3 align-items-stretch">
+<div class="col-md-3"><div class="card text-white bg-primary h-100"><div class="card-body"><h6 class="card-title">Nilai Stok Semasa</h6><h4>RM {{ "%.2f"|format(total_nilai) }}</h4><small>{{ total_jenis }} Jenis Barang</small></div></div></div>
+<div class="col-md-3"><div class="card text-white bg-success h-100"><div class="card-body"><h6 class="card-title">Jumlah Jualan</h6><h4>RM {{ "%.2f"|format(total_jualan) }}</h4><small>Hasil Jualan Kasar</small></div></div></div>
+{% if session['role'] == 'Admin' %}
+<div class="col-md-3"><div class="card text-white bg-dark h-100"><div class="card-body"><h6 class="card-title">💰 Untung Bersih</h6><h4 class="text-warning">RM {{ "%.2f"|format(total_untung) }}</h4><small>Khusus Paparan Admin</small></div></div></div>
+{% endif %}
+<div class="col-md-3"><div class="card text-white {{ 'bg-danger' if stok_rendah_count > 0 else 'bg-secondary' }} h-100"><div class="card-body"><h6 class="card-title">⚠️ Amaran Stok Rendah</h6><h4>{{ stok_rendah_count }} Item</h4><small>Kuantiti ≤ 3 unit</small></div></div></div>
+</div>
+
+<div class="ringkasan-bar mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2">
+<div class="d-flex flex-wrap align-items-center gap-3 small">
+<span><strong>🔧 Bengkel:</strong> {{ senarai_servis|length }} Rekod</span>
+<span class="text-muted">|</span>
+<span><strong>🚚 Pembekal:</strong> {{ senarai_pembekal|length }} Syarikat</span>
+<span class="text-muted">|</span>
+<span><strong>🧾 Transaksi Terkini:</strong> {{ rekod_jualan|length }} Rekod</span>
+</div>
+{% if session['role'] == 'Admin' %}
+<button type="button" id="btnBukaReset" onclick="bukaModalReset()">Reset Jualan &amp; Untung</button>
+{% endif %}
+</div>
+
+<!-- BAHAGIAN 1: INVENTORI & POS -->
+<div id="bahagian-inventori" class="bahagian-sistem">
+{% if session['role'] == 'Admin' %}
+<div class="card p-4 mb-4">
+<h5 class="mb-3">Tambah Stok Baharu</h5>
+<form method="POST" action="/" class="row g-2">
+<div class="col-md-3"><input type="text" name="nama" class="form-control" placeholder="Nama Barang" required></div>
+<div class="col-md-2"><select name="kategori" class="form-select" required><option value="" disabled selected>Kategori</option><option value="Basikal Lengkap">Basikal Lengkap</option><option value="Alat Ganti">Alat Ganti</option><option value="Aksesori">Aksesori</option></select></div>
+<div class="col-md-1"><input type="number" name="kuantiti" class="form-control" placeholder="Qty" min="1" required></div>
+<div class="col-md-2"><input type="number" step="0.01" name="kos" class="form-control" placeholder="Kos (RM)" min="0" required></div>
+<div class="col-md-2"><input type="number" step="0.01" name="harga" class="form-control" placeholder="Harga Jual" min="0" required></div>
+<div class="col-md-2"><div class="input-group"><select name="pembekal" class="form-select"><option value="-">Pembekal</option>{% for p in senarai_pembekal %}<option value="{{ p[1] }}">{{ p[1] }}</option>{% endfor %}</select><button type="submit" class="btn btn-primary">+</button></div></div>
+</form>
+</div>
+{% endif %}
+
+<div class="card p-4">
+<div class="d-flex justify-content-between align-items-center mb-3">
+<h5 class="mb-0">Senarai Stok &amp; Kod Bar</h5>
+{% if session['role'] == 'Admin' %}
+<a href="/eksport" class="btn btn-outline-success btn-sm">📥 CSV Inventori</a>
+{% endif %}
+</div>
+
+<form method="GET" action="/" class="row g-2 mb-3">
+<div class="col-md-5"><input type="text" name="carian" class="form-control" placeholder="🔍 Cari nama barang atau imbas kod bar..." value="{{ carian }}"></div>
+<div class="col-md-4"><select name="kategori" class="form-select"><option value="">Semua Kategori</option><option value="Basikal Lengkap" {{ 'selected' if tapis_kategori == 'Basikal Lengkap' }}>Basikal Lengkap</option><option value="Alat Ganti" {{ 'selected' if tapis_kategori == 'Alat Ganti' }}>Alat Ganti</option><option value="Aksesori" {{ 'selected' if tapis_kategori == 'Aksesori' }}>Aksesori</option></select></div>
+<div class="col-md-3 d-flex gap-2"><button type="submit" class="btn btn-dark w-100">Cari / Tapis</button><a href="/" class="btn btn-outline-secondary">Reset</a></div>
+</form>
+
+<div class="table-responsive">
+<table class="table table-bordered align-middle">
+<thead class="table-dark">
+<tr><th>Kod Bar</th><th>Nama Barang</th><th>Kategori</th><th>Stok</th>{% if session['role'] == 'Admin' %}<th>Kos (RM)</th>{% endif %}<th>Harga Jual</th><th>Tindakan</th></tr>
+</thead>
+<tbody>
+{% for item in items %}
+{% set awalan = 'BSK' if item[2] == 'Basikal Lengkap' else ('AGT' if item[2] == 'Alat Ganti' else 'AKS') %}
+{% set kod_khusus = awalan ~ '-' ~ ('%04d'|format(item[0])) ~ '-' ~ (item[1]|upper|replace(' ', ''))[:8] %}
+<tr class="{{ 'table-warning' if item[3] <= 3 else '' }}">
+<td class="text-center"><svg class="barcode" jsbarcode-value="{{ kod_khusus }}" jsbarcode-height="25" jsbarcode-width="1.15" jsbarcode-fontSize="10"></svg></td>
+<td><strong>{{ item[1] }}</strong><br><small class="text-muted">Kod: {{ kod_khusus }} | Pembekal: {{ item[6] }}</small>{% if item[3] == 0 %}<span class="badge bg-danger">Habis</span>{% elif item[3] <= 3 %}<span class="badge bg-warning text-dark">Rendah</span>{% endif %}</td>
+<td>{{ item[2] }}</td>
+<td class="fw-bold">{{ item[3] }}</td>
+{% if session['role'] == 'Admin' %}<td>RM {{ "%.2f"|format(item[4]) }}</td>{% endif %}
+<td>RM {{ "%.2f"|format(item[5]) }}</td>
+<td>
+<div class="d-flex flex-wrap gap-1">
+<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#jualModal{{ item[0] }}" {{ 'disabled' if item[3] == 0 }}>Jual</button>
+<button type="button" class="btn btn-outline-dark btn-sm" onclick="cetakLabelKodBar('{{ kod_khusus|replace("'", "\\'") }}', '{{ item[1]|replace("'", "\\'") }}', '{{ item[2]|replace("'", "\\'") }}', '{{ '%.2f'|format(item[5]) }}')">Label</button>
+{% if session['role'] == 'Admin' %}
+<button type="button" class="btn btn-warning btn-sm" data-bs-toggle="modal" data-bs-target="#editModal{{ item[0] }}">Edit</button>
+<a href="/padam/{{ item[0] }}" class="btn btn-danger btn-sm">Padam</a>
+{% endif %}
+</div>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+
+{% for item in items %}
+<div class="modal fade" id="jualModal{{ item[0] }}" tabindex="-1"><div class="modal-dialog"><form method="POST" action="/jual/{{ item[0] }}" class="modal-content"><div class="modal-header bg-success text-white"><h5 class="modal-title">Jual: {{ item[1] }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><p>Stok: <strong>{{ item[3] }}</strong> | Harga: <strong>RM {{ "%.2f"|format(item[5]) }}</strong></p><label>Kuantiti Terjual:</label><input type="number" name="kuantiti_jual" class="form-control" min="1" max="{{ item[3] }}" value="1" required></div><div class="modal-footer"><button type="submit" class="btn btn-success">Sahkan &amp; Cetak Resit</button></div></form></div></div>
+<div class="modal fade" id="editModal{{ item[0] }}" tabindex="-1"><div class="modal-dialog"><form method="POST" action="/edit/{{ item[0] }}" class="modal-content"><div class="modal-header bg-warning"><h5 class="modal-title">Edit: {{ item[1] }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="text" name="nama" class="form-control mb-2" value="{{ item[1] }}" required><select name="kategori" class="form-select mb-2"><option value="Basikal Lengkap" {{ 'selected' if item[2] == 'Basikal Lengkap' }}>Basikal Lengkap</option><option value="Alat Ganti" {{ 'selected' if item[2] == 'Alat Ganti' }}>Alat Ganti</option><option value="Aksesori" {{ 'selected' if item[2] == 'Aksesori' }}>Aksesori</option></select><label>Kuantiti:</label><input type="number" name="kuantiti" class="form-control mb-2" value="{{ item[3] }}" required><label>Kos (RM):</label><input type="number" step="0.01" name="kos" class="form-control mb-2" value="{{ item[4] }}" required><label>Harga Jual (RM):</label><input type="number" step="0.01" name="harga" class="form-control mb-2" value="{{ item[5] }}" required><label>Pembekal:</label><input type="text" name="pembekal" class="form-control" value="{{ item[6] }}"></div><div class="modal-footer"><button type="submit" class="btn btn-primary">Simpan</button></div></form></div></div>
+{% endfor %}
+</div>
+</div>
+
+<!-- BAHAGIAN 2: BENGKEL & SERVIS -->
+<div id="bahagian-servis" class="bahagian-sistem" style="display:none;">
+<div class="card p-4 mb-4">
+<h5>Daftar Servis / Baiki Basikal Pelanggan</h5>
+<form method="POST" action="/tambah_servis" class="row g-2 mt-2" onsubmit="sessionStorage.setItem('bikestore_bahagian_aktif','servis')">
+<div class="col-md-2"><input type="text" name="pelanggan" class="form-control" placeholder="Nama Pelanggan" required></div>
+<div class="col-md-2"><input type="text" name="telefon" class="form-control" placeholder="No. Telefon" required></div>
+<div class="col-md-2"><input type="text" name="model_basikal" class="form-control" placeholder="Model Basikal" required></div>
+<div class="col-md-3"><input type="text" name="masalah" class="form-control" placeholder="Jenis Kerosakan / Servis" required></div>
+<div class="col-md-2"><input type="number" step="0.01" name="caj" class="form-control" placeholder="Caj (RM)" required></div>
+<div class="col-md-1"><button type="submit" class="btn btn-primary w-100">Daftar</button></div>
+</form>
+</div>
+
+<div class="card p-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<h5 class="mb-0">Senarai Basikal Dalam Bengkel</h5>
+<div class="d-flex gap-2">
+{% if session['role'] == 'Admin' %}
+<a href="/eksport/servis" class="btn btn-outline-success btn-sm">📥 CSV Bengkel</a>
+{% endif %}
+<select id="tapisStatusServis" class="form-select form-select-sm" style="width:170px;" onchange="tapisJadualServis()"><option value="semua">Semua Status</option><option value="Siap">Siap</option><option value="Sedang Dibaiki">Sedang Dibaiki</option></select>
+</div>
+</div>
+
+<table id="jadualServis" class="table table-bordered mt-2">
+<thead class="table-dark"><tr><th>Tarikh</th><th>Pelanggan</th><th>Basikal &amp; Kerosakan</th><th>Caj (RM)</th><th>Status</th><th>Kemaskini</th></tr></thead>
+<tbody>
+{% for s in senarai_servis %}
+<tr data-status="{{ s[6] }}">
+<td>{{ s[7] }}</td>
+<td><strong>{{ s[1] }}</strong><br><small>{{ s[2] }}</small></td>
+<td>{{ s[3] }} — <em>{{ s[4] }}</em></td>
+<td>RM {{ "%.2f"|format(s[5]) }}</td>
+<td><span class="badge {{ 'bg-success' if s[6] == 'Siap' else 'bg-warning text-dark' }}">{{ s[6] }}</span></td>
+<td>
+<div class="d-flex flex-wrap gap-1">
+{% if s[6] != 'Siap' %}
+<a href="/status_servis/{{ s[0] }}/Siap" class="btn btn-success btn-sm" onclick="sessionStorage.setItem('bikestore_bahagian_aktif','servis')">Tandakan Siap</a>
+{% else %}
+<a href="/status_servis/{{ s[0] }}/Sedang Dibaiki" class="btn btn-secondary btn-sm" onclick="sessionStorage.setItem('bikestore_bahagian_aktif','servis')">Tukar Dibaiki</a>
+{% endif %}
+<button type="button" class="btn btn-warning btn-sm" data-bs-toggle="modal" data-bs-target="#editServisModal{{ s[0] }}">Edit</button>
+<button type="button" class="btn btn-danger btn-sm" onclick="bukaModalPadamServis({{ s[0] }}, '{{ s[3]|replace("'", "\\'") }}', '{{ s[1]|replace("'", "\\'") }}')">Padam</button>
+</div>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+
+{% for s in senarai_servis %}
+<div class="modal fade" id="editServisModal{{ s[0] }}" tabindex="-1"><div class="modal-dialog"><form method="POST" action="/edit_servis/{{ s[0] }}" class="modal-content" onsubmit="sessionStorage.setItem('bikestore_bahagian_aktif','servis')"><div class="modal-header bg-warning"><h5 class="modal-title">Edit Rekod Servis #{{ s[0] }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="form-label">Nama Pelanggan:</label><input type="text" name="pelanggan" class="form-control mb-2" value="{{ s[1] }}" required><label class="form-label">No. Telefon:</label><input type="text" name="telefon" class="form-control mb-2" value="{{ s[2] }}" required><label class="form-label">Model Basikal:</label><input type="text" name="model_basikal" class="form-control mb-2" value="{{ s[3] }}" required><label class="form-label">Jenis Kerosakan / Servis:</label><input type="text" name="masalah" class="form-control mb-2" value="{{ s[4] }}" required><label class="form-label">Caj (RM):</label><input type="number" step="0.01" name="caj" class="form-control mb-2" value="{{ s[5] }}" required><label class="form-label">Status:</label><select name="status" class="form-select"><option value="Sedang Dibaiki" {{ 'selected' if s[6] == 'Sedang Dibaiki' }}>Sedang Dibaiki</option><option value="Siap" {{ 'selected' if s[6] == 'Siap' }}>Siap</option></select></div><div class="modal-footer"><button type="submit" class="btn btn-primary">Simpan Perubahan</button></div></form></div></div>
+{% endfor %}
+</div>
+</div>
+
+<!-- BAHAGIAN 3: REKOD PEMBEKAL -->
+<div id="bahagian-pembekal" class="bahagian-sistem" style="display:none;">
+<div class="card p-4 mb-4">
+<h5>Tambah Pembekal Baharu</h5>
+<form method="POST" action="/tambah_pembekal" class="row g-2 mt-2" onsubmit="sessionStorage.setItem('bikestore_bahagian_aktif','pembekal')">
+<div class="col-md-4"><input type="text" name="nama_syarikat" class="form-control" placeholder="Nama Syarikat Pembekal" required></div>
+<div class="col-md-3"><input type="text" name="telefon" class="form-control" placeholder="No. Telefon / WhatsApp" required></div>
+<div class="col-md-4"><input type="text" name="bekalan" class="form-control" placeholder="Jenis Barang Dibekal (cth: Tayar, Rantai)" required></div>
+<div class="col-md-1"><button type="submit" class="btn btn-primary w-100">+</button></div>
+</form>
+</div>
+<div class="card p-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<h5 class="mb-0">Direktori Pembekal</h5>
+<input type="text" id="carianPembekal" class="form-control form-control-sm" style="max-width:260px;" placeholder="🔍 Cari syarikat atau bekalan..." onkeyup="tapisJadualPembekal()">
+</div>
+<table id="jadualPembekal" class="table table-striped mt-2">
+<thead class="table-dark"><tr><th>Nama Syarikat</th><th>No. Telefon</th><th>Kategori Bekalan</th>{% if session['role'] == 'Admin' %}<th>Tindakan</th>{% endif %}</tr></thead>
+<tbody>
+{% for p in senarai_pembekal %}
+<tr>
+<td><strong>{{ p[1] }}</strong></td>
+<td>{{ p[2] }}</td>
+<td>{{ p[3] }}</td>
+{% if session['role'] == 'Admin' %}
+<td>
+<div class="d-flex gap-1">
+<button type="button" class="btn btn-warning btn-sm" data-bs-toggle="modal" data-bs-target="#editPembekalModal{{ p[0] }}">Edit</button>
+<a href="/padam_pembekal/{{ p[0] }}" class="btn btn-danger btn-sm" onclick="sessionStorage.setItem('bikestore_bahagian_aktif','pembekal')">Padam</a>
+</div>
+</td>
+{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+
+{% if session['role'] == 'Admin' %}
+{% for p in senarai_pembekal %}
+<div class="modal fade" id="editPembekalModal{{ p[0] }}" tabindex="-1"><div class="modal-dialog"><form method="POST" action="/edit_pembekal/{{ p[0] }}" class="modal-content" onsubmit="sessionStorage.setItem('bikestore_bahagian_aktif','pembekal')"><div class="modal-header bg-warning"><h5 class="modal-title">Edit Pembekal #{{ p[0] }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="form-label">Nama Syarikat:</label><input type="text" name="nama_syarikat" class="form-control mb-2" value="{{ p[1] }}" required><label class="form-label">No. Telefon / WhatsApp:</label><input type="text" name="telefon" class="form-control mb-2" value="{{ p[2] }}" required><label class="form-label">Kategori Bekalan:</label><input type="text" name="bekalan" class="form-control" value="{{ p[3] }}" required></div><div class="modal-footer"><button type="submit" class="btn btn-primary">Simpan Perubahan</button></div></form></div></div>
+{% endfor %}
+{% endif %}
+</div>
+</div>
+
+<!-- BAHAGIAN 4: CARTA ANALITIK & REKOD JUALAN -->
+<div id="bahagian-analitik" class="bahagian-sistem" style="display:none;">
+<div class="row g-4">
+<div class="col-md-5"><div class="card p-4"><h5 class="mb-3">📊 Pecahan Stok Mengikut Kategori</h5><canvas id="cartaStok"></canvas></div></div>
+<div class="col-md-7">
+<div class="card p-4">
+<div class="d-flex justify-content-between align-items-center mb-3">
+<h5 class="mb-0">🧾 10 Transaksi Jualan Terkini</h5>
+{% if session['role'] == 'Admin' %}
+<a href="/eksport/jualan" class="btn btn-outline-success btn-sm">📥 CSV Jualan</a>
+{% endif %}
+</div>
+<table class="table table-sm table-striped">
+<thead><tr><th>Resit</th><th>Barang</th><th>Qty</th><th>Jualan</th>{% if session['role'] == 'Admin' %}<th>Untung</th>{% endif %}<th>Cetak</th></tr></thead>
+<tbody>
+{% for j in rekod_jualan %}
+<tr><td>{{ j[0] }}</td><td>{{ j[1] }}</td><td>{{ j[2] }}</td><td>RM {{ "%.2f"|format(j[4]) }}</td>{% if session['role'] == 'Admin' %}<td class="text-success fw-bold">+RM {{ "%.2f"|format(j[5]) }}</td>{% endif %}<td><a href="/resit/{{ j[0] }}" class="btn btn-outline-dark btn-sm">Resit</a></td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+
+<!-- BAHAGIAN 5: SENARAI PENGGUNA & PERANAN (ADMIN SAHAJA) -->
+{% if session['role'] == 'Admin' %}
+<div id="bahagian-pengguna" class="bahagian-sistem" style="display:none;">
+<div class="card p-4">
+<h5 class="mb-3">👥 Senarai Pengguna &amp; Peranan Akaun</h5>
+<table class="table table-bordered align-middle">
+<thead class="table-dark"><tr><th>ID</th><th>Nama Pengguna</th><th>Peranan Semasa</th><th>Tukar Peranan</th></tr></thead>
+<tbody>
+{% for u in senarai_pengguna %}
+<tr>
+<td>{{ u[0] }}</td>
+<td><strong>{{ u[1] }}</strong></td>
+<td><span class="badge {{ 'bg-dark' if u[2] == 'Admin' else 'bg-secondary' }}">{{ u[2] }}</span></td>
+<td>
+<form method="POST" action="/tukar_peranan/{{ u[0] }}" class="d-flex gap-2 align-items-center" onsubmit="sessionStorage.setItem('bikestore_bahagian_aktif','pengguna')">
+<select name="role" class="form-select form-select-sm" style="width:130px;"><option value="Admin" {{ 'selected' if u[2] == 'Admin' }}>Admin</option><option value="Staf" {{ 'selected' if u[2] == 'Staf' }}>Staf</option></select>
+<button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+</form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+{% endif %}
+</div>
+
+<!-- Modal Padam Rekod Servis -->
+<div id="modalPadamServis" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;">
+<div class="card p-4" style="max-width:380px;width:90%;background:#ffffff;">
+<h5 class="fw-bold mb-2">Padam Rekod Bengkel?</h5>
+<p id="teksPadamServis" class="text-muted small mb-4">Buang rekod servis ini daripada senarai?</p>
+<div class="d-flex justify-content-end gap-2">
+<button type="button" onclick="tutupModalPadamServis()" class="btn btn-secondary btn-sm">Batal</button>
+<a id="pautanPadamServis" href="#" class="btn btn-danger btn-sm" onclick="sessionStorage.setItem('bikestore_bahagian_aktif','servis')">Ya, Padam</a>
+</div>
+</div>
+</div>
+
+<!-- Modal Reset Data -->
+<div id="modalResetData" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;align-items:center;justify-content:center;">
+<div style="background:#fff;padding:22px;border-radius:14px;max-width:380px;width:90%;">
+<h5>Sahkan Reset Data</h5>
+<p>Kosongkan rekod jualan supaya Jumlah Jualan &amp; Untung Bersih jadi RM 0.00?</p>
+<label style="display:block;margin-bottom:12px;"><input type="checkbox" id="chkResetStok"> Kosongkan juga senarai stok</label>
+<div class="d-flex justify-content-end gap-2">
+<button type="button" onclick="tutupModalReset()" class="btn btn-secondary btn-sm">Batal</button>
+<button type="button" onclick="prosesResetData()" class="btn btn-danger btn-sm">Ya, Kosongkan</button>
+</div>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+JsBarcode(".barcode").init();
+document.querySelectorAll(".toast").forEach((el) => {
+  const inst = bootstrap.Toast.getOrCreateInstance(el, { delay: 3200 });
+  setTimeout(() => inst.hide(), 3200);
+});
+const ctx = document.getElementById("cartaStok");
+if (ctx) { new Chart(ctx, { type: "doughnut", data: { labels: {{ carta_labels | tojson }}, datasets: [{ data: {{ carta_values | tojson }}, backgroundColor: ["#0d6efd", "#198754", "#ffc107", "#dc3545"] }] } }); }
+function toggleMenuTitik(event){ event.stopPropagation(); const panel = document.getElementById("panelTitikTiga"); if (panel) panel.style.display = (panel.style.display === "block") ? "none" : "block"; }
+document.addEventListener("click", function(){ const panel = document.getElementById("panelTitikTiga"); if (panel) panel.style.display = "none"; });
+function bukaBahagian(nama, simpanTab = true){ const panel = document.getElementById("panelTitikTiga"); if (panel) panel.style.display = "none"; if (simpanTab) sessionStorage.setItem("bikestore_bahagian_aktif", nama); document.querySelectorAll(".bahagian-sistem").forEach((el) => { el.style.display = "none"; }); const sasaran = document.getElementById("bahagian-" + nama); if (sasaran){ sasaran.style.display = "block"; sasaran.scrollIntoView({ behavior: "smooth", block: "start" }); } }
+document.addEventListener("DOMContentLoaded", function(){ const bahagianAktif = sessionStorage.getItem("bikestore_bahagian_aktif"); if (bahagianAktif && bahagianAktif !== "inventori") bukaBahagian(bahagianAktif, false); });
+function bukaModalPadamServis(id, model, pelanggan){ document.getElementById("teksPadamServis").textContent = "Padam rekod servis " + model + " (" + pelanggan + ")?"; document.getElementById("pautanPadamServis").href = "/padam_servis/" + id; document.getElementById("modalPadamServis").style.display = "flex"; }
+function tutupModalPadamServis(){ document.getElementById("modalPadamServis").style.display = "none"; }
+function cetakLabelKodBar(kod, nama, kategori, harga){ const tetingkap = window.open("", "_blank", "width=380,height=300"); if (!tetingkap) return; tetingkap.document.write(`<!DOCTYPE html><html><head><title>Label Kod Bar - ${kod}</title><script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></scr` + `ipt><style>body{font-family:Arial,sans-serif;text-align:center;padding:18px;}.label-kotak{border:1px dashed #333;border-radius:10px;padding:14px;display:inline-block;}.nama{font-weight:bold;font-size:15px;margin-bottom:4px;}.info{font-size:12px;color:#555;margin-bottom:8px;}.harga{font-weight:bold;font-size:16px;margin-top:6px;}</style></head><body><div class="label-kotak"><div class="nama">${nama}</div><div class="info">${kategori}</div><svg id="labelBarcode"></svg><div class="harga">RM ${harga}</div></div><script>JsBarcode("#labelBarcode","${kod}",{height:36,width:1.25,fontSize:11});setTimeout(()=>{window.print();window.close();},250);</scr` + `ipt></body></html>`); tetingkap.document.close(); }
+function tapisJadualServis(){ const pilihan = document.getElementById("tapisStatusServis").value; document.querySelectorAll("#jadualServis tbody tr").forEach((tr) => { const status = tr.getAttribute("data-status") || ""; tr.style.display = (pilihan === "semua" || status.toLowerCase() === pilihan.toLowerCase()) ? "" : "none"; }); }
+function tapisJadualPembekal(){ const kataKunci = (document.getElementById("carianPembekal").value || "").toLowerCase(); document.querySelectorAll("#jadualPembekal tbody tr").forEach((tr) => { tr.style.display = (tr.textContent || "").toLowerCase().includes(kataKunci) ? "" : "none"; }); }
+function bukaModalReset(){ document.getElementById("modalResetData").style.display = "flex"; }
+function tutupModalReset(){ document.getElementById("modalResetData").style.display = "none"; }
+function bukaModalResetDariMenu(){ const panel = document.getElementById("panelTitikTiga"); if (panel) panel.style.display = "none"; bukaModalReset(); }
+async function prosesResetData(){ const resetStok = document.getElementById("chkResetStok").checked; const res = await fetch("/api/reset-data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reset_stok: resetStok }) }); if (res.ok){ tutupModalReset(); location.reload(); } else { const data = await res.json().catch(() => ({})); alert("Gagal reset data: " + (data.error || res.status)); } }
+</script>
+</body>
+</html>
